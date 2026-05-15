@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Resume Q&A</title>
+  <style>
+    :root {
+      font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+      color: #1a1a1a;
+      line-height: 1.45;
+    }
+    body { max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+    h1 { font-size: 1.2rem; font-weight: 600; margin: 0 0 0.5rem; }
+    p.hint { font-size: 0.85rem; color: #555; margin: 0 0 1.25rem; }
+    label { display: block; font-size: 0.8rem; color: #444; margin-top: 1rem; }
+    input[type="file"], textarea {
+      width: 100%;
+      margin-top: 0.35rem;
+      box-sizing: border-box;
+    }
+    textarea { min-height: 6rem; resize: vertical; padding: 0.5rem; }
+    button {
+      margin-top: 0.65rem;
+      padding: 0.4rem 0.85rem;
+      border: none;
+      border-radius: 4px;
+      background: #111;
+      color: #fff;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    #uploadNote, #answer { margin-top: 0.75rem; font-size: 0.9rem; white-space: pre-wrap; }
+    .muted { color: #666; font-size: 0.85rem; }
+    .err { color: #a40000; }
+  </style>
+</head>
+<body>
+  <h1>Resume Q&A</h1>
+  <p class="hint">Upload a PDF resume, then ask questions answered only from your indexed resumes. Use the part of the filename before <code>_</code> or <code>.pdf</code> as the candidate keyword when you want answers about one person.</p>
+
+  <label for="pdf">Resume (PDF)</label>
+  <input type="file" id="pdf" accept=".pdf,application/pdf" />
+
+  <button type="button" id="uploadBtn">Upload &amp; index</button>
+  <div id="uploadNote" class="muted" role="status"></div>
+
+  <label for="q">Question</label>
+  <textarea id="q" placeholder="Example: Summarize this candidate's work experience."></textarea>
+  <button type="button" id="askBtn">Ask</button>
+  <div id="answer"></div>
+
+  <script>
+    (function () {
+      var sid = localStorage.getItem("rag_sid");
+      if (!sid) {
+        sid = crypto.randomUUID();
+        localStorage.setItem("rag_sid", sid);
+      }
+
+      var uploadBtn = document.getElementById("uploadBtn");
+      var askBtn = document.getElementById("askBtn");
+      var uploadNote = document.getElementById("uploadNote");
+      var answerEl = document.getElementById("answer");
+
+      function errText(j) {
+        if (!j) return "Request failed";
+        if (typeof j.detail === "string") return j.detail;
+        if (Array.isArray(j.detail) && j.detail[0] && j.detail[0].msg) return j.detail[0].msg;
+        return "Request failed";
+      }
+
+      uploadBtn.addEventListener("click", async function () {
+        var input = document.getElementById("pdf");
+        var f = input.files && input.files[0];
+        if (!f) {
+          uploadNote.textContent = "Choose a PDF first.";
+          uploadNote.className = "muted err";
+          return;
+        }
+        uploadBtn.disabled = true;
+        uploadNote.textContent = "Uploading…";
+        uploadNote.className = "muted";
+        var fd = new FormData();
+        fd.append("file", f);
+        try {
+          var r = await fetch("/api/upload", { method: "POST", body: fd });
+          var j = await r.json();
+          if (!r.ok) {
+            uploadNote.textContent = errText(j);
+            uploadNote.className = "muted err";
+          } else {
+            uploadNote.textContent =
+              "Indexed " + j.chunks + " chunks; candidate id: \"" + j.candidate + "\".";
+            uploadNote.className = "muted";
+          }
+        } catch (e) {
+          uploadNote.textContent = "Network error.";
+          uploadNote.className = "muted err";
+        }
+        uploadBtn.disabled = false;
+      });
+
+      askBtn.addEventListener("click", async function () {
+        var q = document.getElementById("q").value.trim();
+        if (!q) {
+          answerEl.textContent = "Enter a question.";
+          answerEl.className = "err";
+          return;
+        }
+        askBtn.disabled = true;
+        answerEl.textContent = "…";
+        answerEl.className = "";
+        try {
+          var r = await fetch("/api/ask", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ question: q, session_id: sid }),
+          });
+          var j = await r.json();
+          if (!r.ok) {
+            answerEl.textContent = errText(j);
+            answerEl.className = "err";
+          } else {
+            answerEl.textContent = j.answer || "";
+          }
+        } catch (e) {
+          answerEl.textContent = "Network error.";
+          answerEl.className = "err";
+        }
+        askBtn.disabled = false;
+      });
+    })();
+  </script>
+</body>
+</html>
